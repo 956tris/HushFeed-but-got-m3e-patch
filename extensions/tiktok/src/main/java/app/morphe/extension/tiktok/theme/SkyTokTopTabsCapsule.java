@@ -52,6 +52,15 @@ public final class SkyTokTopTabsCapsule {
 
     private static final WeakHashMap<ViewGroup, CapsuleDrawable> ATTACHED = new WeakHashMap<>();
 
+    /** Direct entry point for TikTok 48.3.3's verified top tab strip ({@code id/wi2}). */
+    public static void tryApplyOnStrip(@NonNull Context ctx, @NonNull View strip) {
+        if (strip.getWidth() <= 0 || strip.getHeight() <= 0) return;
+        List<TextView> found = new ArrayList<>();
+        collectTabLabels(strip, Integer.MAX_VALUE, found, 0);
+        if (found.size() < 2) return;
+        applyToLabels(ctx, found);
+    }
+
     public static void tryApply(@NonNull Context ctx, @NonNull View root) {
         int screenH = root.getHeight();
         if (screenH <= 0) return;
@@ -60,7 +69,10 @@ public final class SkyTokTopTabsCapsule {
         List<TextView> found = new ArrayList<>();
         collectTabLabels(root, topLimit, found, 0);
         if (found.size() < 2) return;
+        applyToLabels(ctx, found);
+    }
 
+    private static void applyToLabels(@NonNull Context ctx, @NonNull List<TextView> found) {
         // Pick the closest shared ViewGroup parent containing >= 2 tab labels.
         ViewGroup host = findCommonRow(found);
         if (host == null) return;

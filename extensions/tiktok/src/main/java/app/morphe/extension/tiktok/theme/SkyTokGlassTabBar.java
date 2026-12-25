@@ -83,14 +83,22 @@ public final class SkyTokGlassTabBar {
     }
 
     private static List<View> findTabButtons(@NonNull ViewGroup bar) {
-        List<View> tabs = new ArrayList<>();
+        List<View> direct = new ArrayList<>();
         for (int i = 0; i < bar.getChildCount(); i++) {
             View c = bar.getChildAt(i);
             if (c.getVisibility() == View.VISIBLE && c.getWidth() > 0) {
-                tabs.add(c);
+                direct.add(c);
             }
         }
-        return tabs;
+        if (direct.size() >= 4) return direct;
+        // TikTok 48.3.3's id/q7i often wraps the 5 tab buttons one level inside a container.
+        for (View c : direct) {
+            if (c instanceof ViewGroup) {
+                List<View> nested = findTabButtons((ViewGroup) c);
+                if (nested.size() >= 4) return nested;
+            }
+        }
+        return direct;
     }
 
     private static float dp(@NonNull Context ctx, float value) {

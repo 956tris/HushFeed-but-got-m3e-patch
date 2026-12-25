@@ -441,19 +441,83 @@ public final class Material3ExpressiveHook {
         });
     }
 
+    // Verified TikTok 48.3.3 resource IDs (from HushFeed's VideoOverlayHider.java):
+    private static final String ID_BOTTOM_TABS_4833 = "q7i";
+    private static final String ID_BOTTOM_TABS_DIVIDER_4833 = "eed";
+    private static final String ID_TAB_STRIP_4833 = "wi2";
+    private static final String ID_LOADING_LINE_4833 = "ow1";
+
+    private static int bottomTabsResId = 0;
+    private static int bottomTabsDividerResId = 0;
+    private static int tabStripResId = 0;
+    private static int loadingLineResId = 0;
+    private static boolean idsResolved = false;
+
+    private static void ensureIdsResolved(@NonNull Context ctx) {
+        if (idsResolved) return;
+        idsResolved = true;
+        String pkg = ctx.getPackageName();
+        bottomTabsResId = ctx.getResources().getIdentifier(ID_BOTTOM_TABS_4833, "id", pkg);
+        bottomTabsDividerResId = ctx.getResources().getIdentifier(ID_BOTTOM_TABS_DIVIDER_4833, "id", pkg);
+        tabStripResId = ctx.getResources().getIdentifier(ID_TAB_STRIP_4833, "id", pkg);
+        loadingLineResId = ctx.getResources().getIdentifier(ID_LOADING_LINE_4833, "id", pkg);
+    }
+
     private static void applyExpressivePass(@NonNull Context ctx, @NonNull View root) {
         if (isPaused()) return;
+        ensureIdsResolved(ctx);
         M3EPalette palette = M3EPalette.resolve(ctx);
-        traverse(ctx, root, palette, 0);
-        // 1:1 SkyTok feed top tabs glass capsule + profile tonal cards/CTAs
-        try {
-            SkyTokTopTabsCapsule.tryApply(ctx, root);
-        } catch (Throwable ignored) {
+        M3EPalette darkPalette = M3EPalette.resolve(ctx, true);
+
+        // 1. Verified TikTok 48.3.3 bottom tab bar (id/q7i) -> SkyTok floating Liquid Glass capsule.
+        View bottomBar = bottomTabsResId != 0 ? root.findViewById(bottomTabsResId) : null;
+        if (bottomBar instanceof ViewGroup && bottomBar.getWidth() > 0) {
+            try {
+                SkyTokGlassTabBar.attach(ctx, (ViewGroup) bottomBar, darkPalette.primary);
+            } catch (Throwable ignored) {
+            }
         }
+        // Hide TikTok's hairline divider (id/eed) above the floating capsule.
+        if (bottomTabsDividerResId != 0) {
+            View divider = root.findViewById(bottomTabsDividerResId);
+            if (divider != null && divider.getAlpha() > 0f) {
+                divider.setAlpha(0f);
+            }
+        }
+
+        // 2. Verified TikTok 48.3.3 top tab strip (id/wi2) -> SkyTok floating glass top tabs capsule.
+        View tabStrip = tabStripResId != 0 ? root.findViewById(tabStripResId) : null;
+        if (tabStrip != null && tabStrip.getWidth() > 0) {
+            try {
+                SkyTokTopTabsCapsule.tryApplyOnStrip(ctx, tabStrip);
+            } catch (Throwable ignored) {
+            }
+        } else {
+            try {
+                SkyTokTopTabsCapsule.tryApply(ctx, root);
+            } catch (Throwable ignored) {
+            }
+        }
+
+        // 3. Verified TikTok 48.3.3 buffering line (id/ow1) -> wavy linear M3E progress bar.
+        if (loadingLineResId != 0) {
+            View loadingLine = root.findViewById(loadingLineResId);
+            if (loadingLine instanceof ProgressBar && !STYLED_VIEWS.contains(loadingLine)) {
+                M3EWavyProgressDrawable wavy = new M3EWavyProgressDrawable(ctx, darkPalette.primary, true);
+                ((ProgressBar) loadingLine).setIndeterminateDrawable(wavy);
+                wavy.start();
+                STYLED_VIEWS.add(loadingLine);
+            }
+        }
+
+        // 4. Profile M3E redesign (bio card, counters plate, pill CTAs).
         try {
             SkyTokProfileLook.tryApply(ctx, root, palette.primary, palette.night);
         } catch (Throwable ignored) {
         }
+
+        // 5. Targeted runtime pass (skips bottom bar subtree so nothing ever spins above "+").
+        traverse(ctx, root, bottomBar, palette, 0);
     }
 
     private static boolean isPaused() {
@@ -464,10 +528,17 @@ public final class Material3ExpressiveHook {
         }
     }
 
-    private static void traverse(@NonNull Context ctx, @Nullable View view, @NonNull M3EPalette palette, int depth) {
+    private static void traverse(
+            @NonNull Context ctx,
+            @Nullable View view,
+            @Nullable View skipSubtree,
+            @NonNull M3EPalette palette,
+            int depth
+    ) {
         if (view == null || depth > 28) return;
-        // Never touch video playback surfaces!
+        // Never touch video playback surfaces or the bottom tab bar subtree!
         if (view instanceof SurfaceView || view instanceof TextureView) return;
+        if (skipSubtree != null && view == skipSubtree) return;
 
         if (!STYLED_VIEWS.contains(view)) {
             styleSingleView(ctx, view, palette);
@@ -476,7 +547,7 @@ public final class Material3ExpressiveHook {
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
             for (int i = 0, count = group.getChildCount(); i < count; i++) {
-                traverse(ctx, group.getChildAt(i), palette, depth + 1);
+                traverse(ctx, group.getChildAt(i), skipSubtree, palette, depth + 1);
             }
         }
     }
@@ -680,13 +751,24 @@ public final class Material3ExpressiveHook {
     }
 
     private static boolean isLoadingView(@NonNull View view, String lowerClass, String lowerRes) {
-        if (view instanceof ProgressBar) return true;
-        return lowerClass.contains("tuxdualball")
+        // Explicit TikTok custom spinners only.
+        if (lowerClass.contains("tuxdualball")
                 || lowerClass.contains("dmtloading")
-                || lowerClass.contains("tuxspinner")
-                || lowerRes.contains("loading_view")
-                || lowerRes.contains("search_loading")
-                || lowerRes.contains("double_loading");
+                || lowerClass.contains("tuxspinner")) {
+            return true;
+        }
+        // Only replace genuinely indeterminate square ProgressBars (never upload badges / "+" overlays).
+        if (view instanceof ProgressBar) {
+            ProgressBar pb = (ProgressBar) view;
+            if (!pb.isIndeterminate()) return false;
+            int w = pb.getWidth();
+            int h = pb.getHeight();
+            if (w <= 0 || h <= 0) return false;
+            float minDim = Math.min(w, h);
+            float maxDim = Math.max(w, h);
+            return minDim >= dp(view.getContext(), 20f) && (maxDim / minDim) < 2.2f;
+        }
+        return false;
     }
 
     private static boolean isBottomNavBar(@NonNull View view, String lowerRes) {
