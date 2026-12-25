@@ -445,9 +445,13 @@ public final class Material3ExpressiveHook {
         if (isPaused()) return;
         M3EPalette palette = M3EPalette.resolve(ctx);
         traverse(ctx, root, palette, 0);
-        // 1:1 SkyTok feed top tabs glass capsule with spring sliding pill
+        // 1:1 SkyTok feed top tabs glass capsule + profile tonal cards/CTAs
         try {
             SkyTokTopTabsCapsule.tryApply(ctx, root);
+        } catch (Throwable ignored) {
+        }
+        try {
+            SkyTokProfileLook.tryApply(ctx, root, palette.primary, palette.night);
         } catch (Throwable ignored) {
         }
     }

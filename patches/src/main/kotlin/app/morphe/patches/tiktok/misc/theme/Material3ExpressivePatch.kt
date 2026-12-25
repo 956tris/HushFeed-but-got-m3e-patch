@@ -46,8 +46,8 @@ private val material3ExpressiveResourcePatch = resourcePatch(
     execute {
         val versionName = packageMetadata.versionName
 
-        // 1. Decode only the resource XMLs we touch so Patcher stays fast and safe.
-        decode("res/values*/colors.xml", "res/values*/styles.xml", "res/values/dimens.xml")
+        // 1. Decode only the verified resource XMLs we touch.
+        decode("res/values*/colors.xml", "res/values*/styles.xml")
 
         val resDir = resourceFile("res")
         val valueDirs = resDir.listFiles().orEmpty()
@@ -88,28 +88,6 @@ private val material3ExpressiveResourcePatch = resourcePatch(
                 if (accentTokens.isNotEmpty()) {
                     val targetPrimary = if (isNight) M3E_DARK_PRIMARY else M3E_LIGHT_PRIMARY
                     recolorAccentItems(doc, accentTokens, targetPrimary)
-                }
-            }
-        }
-
-        // 4. Expressive M3E corner radii in dimens.xml (sheets/dialogs 28dp, cards 20dp, buttons 24dp).
-        val dimensFile = resDir.resolve("values/dimens.xml")
-        if (dimensFile.isFile) {
-            document("res/values/dimens.xml").use { doc ->
-                val dimens = doc.getElementsByTagName("dimen")
-                for (i in 0 until dimens.length) {
-                    val el = dimens.item(i) as? Element ?: continue
-                    val name = el.getAttribute("name")
-                    when {
-                        name.contains("bottom_sheet") && name.contains("radius") ->
-                            el.textContent = "28dp"
-                        name.contains("dialog") && name.contains("radius") ->
-                            el.textContent = "28dp"
-                        name.contains("card") && name.contains("radius") ->
-                            el.textContent = "20dp"
-                        name.contains("button") && name.contains("radius") ->
-                            el.textContent = "24dp"
-                    }
                 }
             }
         }
