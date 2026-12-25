@@ -11,6 +11,7 @@ import app.morphe.patcher.patch.bytecodePatch
 import app.morphe.patcher.patch.intOption
 import app.morphe.patcher.patch.resourcePatch
 import com.android.tools.smali.dexlib2.AccessFlags
+import app.morphe.patches.shared.compat.AppCompatibilities
 
 private const val EXTENSION_CLASS_DESCRIPTOR =
     "Lapp/morphe/extension/tiktok/theme/Material3ExpressiveHook;"
@@ -85,9 +86,8 @@ val material3ExpressivePatch = bytecodePatch(
     name = "Material 3 Expressive UI",
     description = "App-wide Material 3 Expressive theme: Monet tonal surfaces across search/profile/inbox, " +
         "wavy M3E loading indicators, expressive rounded sheets/cards, floating pill bottom bar, and spring press physics.",
-    use = false,
 ) {
-    compatibleWith("com.zhiliaoapp.musically"("48.3.3"))
+    compatibleWith(*AppCompatibilities.tiktok())
 
     // Wire Hushfeed's settingsPatch here if you want an in-app toggle row:
     // dependsOn(settingsPatch, material3ExpressiveResourcePatch)
