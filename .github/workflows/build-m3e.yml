@@ -32,7 +32,7 @@ jobs:
 
 
       - name: Configure local.properties
-        run: echo "sdk.dir=${ANDROID_HOME}" > local.properties
+        run: echo "sdk.dir=${ANDROID_HOME:-/usr/local/lib/android/sdk}" > local.properties
 
       - name: Build Morphe .mpp bundle
         run: |
