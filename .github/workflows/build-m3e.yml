@@ -1,0 +1,51 @@
+name: Build Hushfeed M3E Patch Bundle
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+    paths:
+      - 'patches/**'
+      - 'extensions/**'
+      - '.github/workflows/build-m3e.yml'
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  build-mpp:
+    runs-on: ubuntu-latest
+    env:
+      GITHUB_ACTOR: ${{ github.actor }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Configure local.properties
+        run: echo "sdk.dir=${ANDROID_HOME}" > local.properties
+
+      - name: Build Morphe .mpp bundle
+        run: |
+          chmod +x gradlew
+          ./gradlew :patches:generatePatchesList :patches:buildAndroid --stacktrace
+
+      - name: Upload .mpp artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hushfeed-m3e-bundle
+          path: |
+            patches/build/release/*.mpp
+            patches/build/release/*.sha256
+          if-no-files-found: error
