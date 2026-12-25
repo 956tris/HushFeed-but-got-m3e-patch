@@ -149,6 +149,35 @@ public final class Material3ExpressiveHook {
         }
     }
 
+    private static final WeakHashMap<View, SkyTokMorphLoaderDrawable> HOOKED_LOADERS =
+            new WeakHashMap<>();
+
+    /**
+     * Direct bytecode hook replacement for TikTok's {@code TuxDualBallView.onDraw(Canvas)} /
+     * {@code DoubleColorBallAnimationView.onDraw(Canvas)} / {@code DmtLoadingView.onDraw(Canvas)}:
+     * draws SkyTok's 7-shape M3E morph loader instead of TikTok's spinning dual balls.
+     */
+    public static void drawMorphLoader(@Nullable View view, @Nullable Canvas canvas) {
+        if (view == null || canvas == null) return;
+        try {
+            if (isPaused()) return;
+            SkyTokMorphLoaderDrawable loader = HOOKED_LOADERS.get(view);
+            if (loader == null) {
+                M3EPalette palette = M3EPalette.resolve(view.getContext());
+                loader = new SkyTokMorphLoaderDrawable(palette.primary);
+                loader.start();
+                HOOKED_LOADERS.put(view, loader);
+            }
+            int w = view.getWidth();
+            int h = view.getHeight();
+            if (w <= 0 || h <= 0) return;
+            loader.setBounds(0, 0, w, h);
+            loader.draw(canvas);
+            view.postInvalidateOnAnimation();
+        } catch (Throwable ignored) {
+        }
+    }
+
     /**
      * Verified hook from {@code BaseSheet.onStart()}: applies Liquid Glass cross-window blur,
      * 28dp continuous top corners, readability veil matching the sheet's own light/dark polarity,

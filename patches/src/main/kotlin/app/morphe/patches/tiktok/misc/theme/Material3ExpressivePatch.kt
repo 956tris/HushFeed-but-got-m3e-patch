@@ -190,5 +190,35 @@ val material3ExpressivePatch = bytecodePatch(
                 }
             }
         }
+
+        // 6. Replace TikTok's base loading spinner onDraw(Canvas) directly in bytecode so the
+        //    dual balls never draw on top of SkyTok's 7-shape M3E morph loader.
+        val loaderCandidates = listOf(
+            "Lcom/bytedance/tux/status/loading/TuxDualBallView;",
+            "Lcom/bytedance/ies/dmt/ui/widget/DoubleColorBallAnimationView;",
+            "Lcom/bytedance/ies/dmt/ui/widget/DmtLoadingView;",
+            "Lcom/bytedance/tux/status/loading/TuxSpinner;",
+            "Lcom/ss/android/ugc/aweme/base/ui/DoubleColorBallAnimationView;",
+            "Lcom/ss/android/ugc/aweme/views/DoubleColorBallAnimationView;",
+        )
+        loaderCandidates.forEach { descriptor ->
+            classDefByOrNull(descriptor)?.let { loaderClass ->
+                val onDraw = loaderClass.methods.firstOrNull { method ->
+                    method.name == "onDraw" &&
+                        method.returnType == "V" &&
+                        method.parameterTypes.map { it.toString() } == listOf("Landroid/graphics/Canvas;")
+                }
+                if (onDraw != null) {
+                    val mutable = mutableClassDefBy(descriptor).findMutableMethodOf(onDraw)
+                    mutable.addInstructionsAtControlFlowLabel(
+                        0,
+                        """
+                            invoke-static { p0, p1 }, $EXTENSION_CLASS->drawMorphLoader(Landroid/view/View;Landroid/graphics/Canvas;)V
+                            return-void
+                        """,
+                    )
+                }
+            }
+        }
     }
 }
