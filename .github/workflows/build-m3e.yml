@@ -30,12 +30,11 @@ jobs:
           java-version: '21'
           cache: gradle
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
       - name: Configure local.properties
-        run: |
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          echo "sdk.dir=$SDK_DIR" > local.properties
-          echo "Using SDK: $SDK_DIR"
-          yes | "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+        run: echo "sdk.dir=${ANDROID_HOME}" > local.properties
 
       - name: Build Morphe .mpp bundle
         run: |
