@@ -76,6 +76,15 @@ public final class Material3ExpressiveHook {
     private Material3ExpressiveHook() {
     }
 
+    public static void installFromActivity(Activity activity) {
+        if (activity == null) return;
+        install(activity.getApplication(), true, true, true, true, 28);
+        styleWindowBars(activity);
+        attachWindowObserver(activity);
+        View decor = activity.getWindow() != null ? activity.getWindow().getDecorView() : null;
+        if (decor != null) applyExpressivePass(activity, decor);
+    }
+
     public static void install(
             Application app,
             boolean floatingNav,
