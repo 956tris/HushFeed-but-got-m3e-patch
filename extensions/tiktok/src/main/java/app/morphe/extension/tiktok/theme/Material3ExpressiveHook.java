@@ -151,8 +151,8 @@ public final class Material3ExpressiveHook {
 
     /**
      * Verified hook from {@code BaseSheet.onStart()}: applies Liquid Glass cross-window blur,
-     * 28dp continuous top corners, readability veil, and specular hairline rim to every TUX
-     * share sheet, action sheet, dialog, and long-press menu.
+     * 28dp continuous top corners, readability veil matching the sheet's own light/dark polarity,
+     * and specular hairline rim to the inner sheet panel ONLY — NEVER the full-screen decor/scrim.
      */
     public static void onTuxSheetShown(@Nullable Dialog dialog) {
         if (dialog == null) return;
@@ -160,34 +160,11 @@ public final class Material3ExpressiveHook {
             Window window = dialog.getWindow();
             if (window == null) return;
             Context ctx = dialog.getContext();
-            M3EPalette palette = M3EPalette.resolve(ctx);
-
-            boolean canBlur = applyWindowBlur(ctx, window);
-            float veilAlpha = palette.night
-                    ? (canBlur ? VEIL_ALPHA_DARK : 0.88f)
-                    : (canBlur ? VEIL_ALPHA_LIGHT : 0.94f);
-
             View decor = window.getDecorView();
-            if (decor != null) {
-                int sheetTint = withAlpha(palette.surfaceContainer, Math.round(veilAlpha * 255f));
-                LiquidGlassDrawable glass = new LiquidGlassDrawable(
-                        ctx,
-                        sheetTint,
-                        palette.night,
-                        SHEET_RADIUS_DP,
-                        true
-                );
-                // Find the sheet's inner card container rather than blurring the full scrim.
-                View target = findPrimarySheetSurface(decor);
-                if (target != null) {
-                    target.setBackground(glass);
-                    target.setClipToOutline(true);
-                    attachGrabberHandle(ctx, target, palette);
-                } else {
-                    decor.setBackground(glass);
-                }
-                applyExpressivePass(ctx, decor);
-            }
+            if (decor == null) return;
+
+            applyWindowBlur(ctx, window);
+            scheduleSheetStyling(ctx, decor, true, false);
         } catch (Throwable ignored) {
             // Never crash a TikTok sheet if a vendor ROM rejects blur attributes.
         }
@@ -195,27 +172,16 @@ public final class Material3ExpressiveHook {
 
     /**
      * Verified hook from {@code BaseCommentPageContainerFragment.onViewCreated(View, Bundle)}.
+     *
+     * <p>NEVER sets a background on {@code root} (which is a full-screen container covering all of
+     * TikTok). Instead waits until layout completes and styles ONLY the inner opaque comment sheet
+     * panel whose height is strictly less than the full screen.
      */
     public static void onCommentSheetCreated(@Nullable View root) {
         if (root == null) return;
         try {
             Context ctx = root.getContext();
-            M3EPalette palette = M3EPalette.resolve(ctx);
-            int sheetTint = withAlpha(palette.surfaceContainer,
-                    Math.round((palette.night ? VEIL_ALPHA_DARK : VEIL_ALPHA_LIGHT) * 255f));
-            LiquidGlassDrawable glass = new LiquidGlassDrawable(
-                    ctx, sheetTint, palette.night, SHEET_RADIUS_DP, true
-            );
-
-            View surface = findPrimarySheetSurface(root);
-            if (surface != null) {
-                surface.setBackground(glass);
-                surface.setClipToOutline(true);
-                attachGrabberHandle(ctx, surface, palette);
-            } else {
-                root.setBackground(glass);
-            }
-            applyExpressivePass(ctx, root);
+            scheduleSheetStyling(ctx, root, false, true);
         } catch (Throwable ignored) {
         }
     }
@@ -227,8 +193,10 @@ public final class Material3ExpressiveHook {
         if (root == null) return;
         try {
             Context ctx = root.getContext();
-            M3EPalette palette = M3EPalette.resolve(ctx);
-            int menuTint = withAlpha(palette.surface, palette.night ? 235 : 244);
+            Integer origBg = extractSolidColor(root.getBackground());
+            boolean isDark = origBg != null ? isDarkColor(origBg) : isNightContext(ctx);
+            M3EPalette palette = M3EPalette.resolve(ctx, isDark);
+            int menuTint = withAlpha(palette.surface, isDark ? 240 : 246);
             root.setBackgroundColor(menuTint);
             applyExpressivePass(ctx, root);
         } catch (Throwable ignored) {
@@ -243,15 +211,79 @@ public final class Material3ExpressiveHook {
         if (bar == null) return;
         try {
             Context ctx = bar.getContext();
-            M3EPalette palette = M3EPalette.resolve(ctx);
-            int tint = withAlpha(palette.surfaceContainerHigh, palette.night ? 205 : 225);
+            Integer origBg = extractSolidColor(bar.getBackground());
+            // Detail posts float over video/dark surfaces by default.
+            boolean isDark = origBg != null ? isDarkColor(origBg) : true;
+            M3EPalette palette = M3EPalette.resolve(ctx, isDark);
+            int tint = withAlpha(palette.surfaceContainerHigh, isDark ? 190 : 220);
             LiquidGlassDrawable pill = new LiquidGlassDrawable(
-                    ctx, tint, palette.night, BUTTON_RADIUS_DP, false
+                    ctx, tint, isDark, BUTTON_RADIUS_DP, false
             );
             bar.setBackground(pill);
             bar.setClipToOutline(true);
             applyExpressivePass(ctx, bar);
         } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Defers sheet surface lookup until the view tree has real bounds (never falls back to
+     * painting {@code root} or {@code decor}).
+     */
+    private static void scheduleSheetStyling(
+            @NonNull Context ctx,
+            @NonNull View root,
+            boolean isDialogWindow,
+            boolean isCommentSheet
+    ) {
+        final Runnable tryStyle = () -> {
+            if (STYLED_VIEWS.contains(root)) return;
+            View target = findPrimarySheetSurface(root, isDialogWindow, isCommentSheet);
+            if (target == null) return;
+
+            Integer origBg = extractSolidColor(target.getBackground());
+            // Match the sheet's OWN original polarity so dark sheets never get painted white!
+            boolean isDark = origBg != null ? isDarkColor(origBg) : isNightContext(ctx);
+            M3EPalette palette = M3EPalette.resolve(ctx, isDark);
+            float veilAlpha = isDark ? VEIL_ALPHA_DARK : VEIL_ALPHA_LIGHT;
+            int sheetTint = withAlpha(palette.surfaceContainer, Math.round(veilAlpha * 255f));
+
+            LiquidGlassDrawable glass = new LiquidGlassDrawable(
+                    ctx, sheetTint, isDark, SHEET_RADIUS_DP, true
+            );
+            target.setBackground(glass);
+            target.setClipToOutline(true);
+            attachGrabberHandle(ctx, target, palette);
+            STYLED_VIEWS.add(target);
+            STYLED_VIEWS.add(root);
+            applyExpressivePass(ctx, target);
+        };
+
+        if (root.getWidth() > 0 && root.getHeight() > 0) {
+            tryStyle.run();
+        }
+        if (!STYLED_VIEWS.contains(root)) {
+            root.post(tryStyle);
+            root.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                private int attempts = 0;
+
+                @Override
+                public void onLayoutChange(
+                        View v, int left, int top, int right, int bottom,
+                        int oldLeft, int oldTop, int oldRight, int oldBottom
+                ) {
+                    if (STYLED_VIEWS.contains(root) || ++attempts > 8) {
+                        v.removeOnLayoutChangeListener(this);
+                        return;
+                    }
+                    if (right - left > 0 && bottom - top > 0) {
+                        tryStyle.run();
+                        if (STYLED_VIEWS.contains(root)) {
+                            v.removeOnLayoutChangeListener(this);
+                        }
+                    }
+                }
+            });
         }
     }
 
@@ -280,38 +312,70 @@ public final class Material3ExpressiveHook {
     }
 
     @Nullable
-    private static View findPrimarySheetSurface(@NonNull View root) {
+    private static View findPrimarySheetSurface(
+            @NonNull View root,
+            boolean skipRoot,
+            boolean isCommentSheet
+    ) {
         int rootW = root.getWidth();
-        if (rootW <= 0) {
-            // View not laid out yet: return first ViewGroup child with solid background.
-            if (root instanceof ViewGroup) {
-                ViewGroup vg = (ViewGroup) root;
-                for (int i = 0; i < vg.getChildCount(); i++) {
-                    View child = vg.getChildAt(i);
-                    if (child instanceof ViewGroup && hasOpaqueSolidBackground(child)) {
-                        return child;
-                    }
-                }
-            }
-            return null;
-        }
-        // BFS for the first wide, opaque sheet panel (skipping full-screen transparent scrims).
-        if (!(root instanceof ViewGroup)) return null;
+        int rootH = root.getHeight();
+        if (rootW <= 0 || rootH <= 0 || !(root instanceof ViewGroup)) return null;
+
+        int maxAllowedH = isCommentSheet ? (int) (rootH * 0.94f) : rootH;
+        float minH = dp(root.getContext(), 48f);
+
         ViewGroup vg = (ViewGroup) root;
         for (int i = 0; i < vg.getChildCount(); i++) {
             View child = vg.getChildAt(i);
             if (child instanceof SurfaceView || child instanceof TextureView) continue;
-            if (hasOpaqueSolidBackground(child)
-                    && child.getWidth() >= rootW * 0.85f
-                    && child.getHeight() >= dp(root.getContext(), 48f)) {
+            if (child.getVisibility() != View.VISIBLE) continue;
+
+            Integer bgColor = extractSolidColor(child.getBackground());
+            int cw = child.getWidth();
+            int ch = child.getHeight();
+            if (bgColor != null
+                    && Color.alpha(bgColor) >= 220
+                    && cw >= rootW * 0.85f
+                    && ch >= minH
+                    && ch <= maxAllowedH
+                    && (!skipRoot || child != root)) {
                 return child;
             }
             if (child instanceof ViewGroup) {
-                View nested = findPrimarySheetSurface(child);
+                View nested = findPrimarySheetSurface(child, false, isCommentSheet);
                 if (nested != null) return nested;
             }
         }
         return null;
+    }
+
+    @Nullable
+    private static Integer extractSolidColor(@Nullable Drawable bg) {
+        if (bg instanceof ColorDrawable) {
+            return ((ColorDrawable) bg).getColor();
+        }
+        if (bg instanceof GradientDrawable) {
+            ColorStateList colors = ((GradientDrawable) bg).getColor();
+            if (colors != null) return colors.getDefaultColor();
+        }
+        return null;
+    }
+
+    private static boolean isDarkColor(int color) {
+        return M3EPalette.relativeLuminance(color) < 0.45;
+    }
+
+    private static boolean isNightContext(@NonNull Context ctx) {
+        int uiMode = ctx.getResources().getConfiguration().uiMode
+                & Configuration.UI_MODE_NIGHT_MASK;
+        if (uiMode == Configuration.UI_MODE_NIGHT_YES) return true;
+        // Fallback: check application context night mode in case Activity overrides theme.
+        Context app = ctx.getApplicationContext();
+        if (app != null && app != ctx) {
+            return (app.getResources().getConfiguration().uiMode
+                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+        }
+        return false;
     }
 
     private static void attachGrabberHandle(
@@ -420,48 +484,47 @@ public final class Material3ExpressiveHook {
             return;
         }
 
-        // 2. Floating Liquid Glass bottom navigation bar pill
+        // 2. Floating Liquid Glass bottom navigation bar pill (always dark glass over video feed)
         if (isBottomNavBar(view, lowerRes)) {
-            styleFloatingBottomBar(ctx, view, palette);
+            styleFloatingBottomBar(ctx, view);
             STYLED_VIEWS.add(view);
             return;
         }
 
-        // 3. Secondary page containers & TuxNavBar / Toolbar surfaces
-        if (isPageSurfaceOrToolbar(lowerClass, lowerRes, view)) {
-            view.setBackgroundColor(palette.surface);
-            STYLED_VIEWS.add(view);
-            return;
-        }
-
-        // 4. Search bar & text inputs -> Liquid Glass pill
+        // 3. Search bar & text inputs -> Liquid Glass pill matching original polarity
         if (view instanceof EditText || isSearchBarContainer(lowerClass, lowerRes)) {
-            int tint = withAlpha(palette.surfaceContainerHigh, palette.night ? 185 : 220);
-            view.setBackground(new LiquidGlassDrawable(ctx, tint, palette.night, SHEET_RADIUS_DP, false));
+            Integer origBg = extractSolidColor(view.getBackground());
+            boolean isDark = origBg != null ? isDarkColor(origBg) : palette.night;
+            M3EPalette p = M3EPalette.resolve(ctx, isDark);
+            int tint = withAlpha(p.surfaceContainerHigh, isDark ? 185 : 220);
+            view.setBackground(new LiquidGlassDrawable(ctx, tint, isDark, SHEET_RADIUS_DP, false));
             view.setClipToOutline(true);
             STYLED_VIEWS.add(view);
             return;
         }
 
-        // 5. Switches, CheckBoxes, SeekBars -> Monet dynamic primary tint
+        // 4. Switches, CheckBoxes, SeekBars -> Monet dynamic primary tint
         if (styleMaterialControls(view, palette)) {
             STYLED_VIEWS.add(view);
             return;
         }
 
-        // 6. Cards (Search, Inbox, Profile) -> 20dp M3E tonal cards
+        // 5. Cards (Search, Inbox, Profile) -> 20dp M3E tonal cards
         if (isCardContainer(lowerClass, lowerRes, view)) {
+            Integer origBg = extractSolidColor(view.getBackground());
+            boolean isDark = origBg != null ? isDarkColor(origBg) : palette.night;
+            M3EPalette p = M3EPalette.resolve(ctx, isDark);
             GradientDrawable cardBg = new GradientDrawable();
-            cardBg.setColor(palette.surfaceContainerLow);
+            cardBg.setColor(p.surfaceContainerLow);
             cardBg.setCornerRadius(dp(ctx, CARD_RADIUS_DP));
-            cardBg.setStroke(Math.max(1, Math.round(dp(ctx, 0.75f))), palette.outlineVariant);
+            cardBg.setStroke(Math.max(1, Math.round(dp(ctx, 0.75f))), p.outlineVariant);
             view.setBackground(cardBg);
             view.setClipToOutline(true);
             STYLED_VIEWS.add(view);
             return;
         }
 
-        // 7. Buttons & TuxButton -> expressive pill + tonal ripple + spring press
+        // 6. Buttons & TuxButton -> expressive pill + tonal ripple + spring press
         if (view instanceof Button || lowerClass.contains("tuxbutton")) {
             if (hasOpaqueSolidBackground(view)) {
                 GradientDrawable shape = new GradientDrawable();
@@ -480,7 +543,7 @@ public final class Material3ExpressiveHook {
             return;
         }
 
-        // 8. Clickable chips & tabs -> Liquid Glass chip + spring press
+        // 7. Clickable chips & tabs -> Liquid Glass chip + spring press
         if (view.isClickable() && isInteractiveTabOrChip(lowerClass, lowerRes)) {
             if (lowerRes.contains("chip") || lowerClass.contains("tuxchip")) {
                 int tint = withAlpha(palette.surfaceContainerHigh, palette.night ? 175 : 210);
@@ -491,7 +554,7 @@ public final class Material3ExpressiveHook {
         }
     }
 
-    private static void styleFloatingBottomBar(@NonNull Context ctx, @NonNull View bar, @NonNull M3EPalette palette) {
+    private static void styleFloatingBottomBar(@NonNull Context ctx, @NonNull View bar) {
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
@@ -504,9 +567,11 @@ public final class Material3ExpressiveHook {
                 bar.setLayoutParams(mlp);
             }
         }
-        int tint = withAlpha(palette.surfaceContainerHigh, palette.night ? 165 : 205);
+        // SkyTok dark floating glass capsule over the feed: never milky white.
+        M3EPalette darkPalette = M3EPalette.resolve(ctx, true);
+        int tint = withAlpha(0xFF121216, 175);
         LiquidGlassDrawable pill = new LiquidGlassDrawable(
-                ctx, tint, palette.night, PILL_RADIUS_DP, false
+                ctx, tint, true, PILL_RADIUS_DP, false
         );
         bar.setBackground(pill);
         bar.setElevation(dp(ctx, 10f));
@@ -619,17 +684,6 @@ public final class Material3ExpressiveHook {
                 || lowerRes.contains("main_bottom_tab")
                 || lowerRes.equals("tab_host"))
                 && (view instanceof LinearLayout || view instanceof FrameLayout);
-    }
-
-    private static boolean isPageSurfaceOrToolbar(String lowerClass, String lowerRes, @NonNull View view) {
-        if (!hasOpaqueSolidBackground(view)) return false;
-        return lowerClass.contains("toolbar")
-                || lowerClass.contains("tuxnavbar")
-                || lowerRes.contains("search_container")
-                || lowerRes.contains("search_result")
-                || lowerRes.contains("inbox_container")
-                || lowerRes.contains("profile_container")
-                || lowerRes.contains("settings_container");
     }
 
     private static boolean isSearchBarContainer(String lowerClass, String lowerRes) {
@@ -751,9 +805,9 @@ public final class Material3ExpressiveHook {
                 clipPath.addRoundRect(insetRect, r, r, Path.Direction.CW);
             }
 
-            // SkyTok glint: light falling from top-left, fading out by midpoint.
-            int topGlint = Color.argb(night ? 33 : 87, 255, 255, 255); // ~13% dark / 34% light
-            int midGlint = Color.argb(night ? 10 : 26, 255, 255, 255); // ~4% dark / 10% light
+            // SkyTok glint: subtle light falling from top-left, fading out by midpoint.
+            int topGlint = Color.argb(night ? 22 : 52, 255, 255, 255); // ~9% dark / 20% light
+            int midGlint = Color.argb(night ? 6 : 16, 255, 255, 255); // ~2.5% dark / 6% light
             glintPaint.setShader(new LinearGradient(
                     bounds.left, bounds.top,
                     bounds.left + w * 0.75f, bounds.top + h * 0.9f,
@@ -763,7 +817,7 @@ public final class Material3ExpressiveHook {
             ));
 
             // SkyTok radial bounce glow at bottom-right corner.
-            int bounce = Color.argb(night ? 16 : 40, 255, 255, 255); // ~6% dark / 16% light
+            int bounce = Color.argb(night ? 12 : 28, 255, 255, 255); // ~5% dark / 11% light
             float bounceR = Math.max(w, h) * 0.55f;
             bouncePaint.setShader(new RadialGradient(
                     bounds.right, bounds.bottom, bounceR,
@@ -773,9 +827,9 @@ public final class Material3ExpressiveHook {
             ));
 
             // Soft 1dp diagonal specular hairline border (SkyTok CLDGlassPlate rim).
-            int rimStart = Color.argb(night ? 64 : 110, 255, 255, 255);
-            int rimMid = Color.argb(night ? 10 : 24, 255, 255, 255);
-            int rimEnd = Color.argb(night ? 32 : 68, 255, 255, 255);
+            int rimStart = Color.argb(night ? 56 : 96, 255, 255, 255);
+            int rimMid = Color.argb(night ? 8 : 20, 255, 255, 255);
+            int rimEnd = Color.argb(night ? 28 : 56, 255, 255, 255);
             rimPaint.setShader(new LinearGradient(
                     bounds.left, bounds.top, bounds.right, bounds.bottom,
                     new int[]{rimStart, rimMid, rimEnd},
@@ -979,8 +1033,10 @@ public final class Material3ExpressiveHook {
         }
 
         static M3EPalette resolve(@NonNull Context ctx) {
-            boolean night = (ctx.getResources().getConfiguration().uiMode
-                    & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
+            return resolve(ctx, isNightContext(ctx));
+        }
+
+        static M3EPalette resolve(@NonNull Context ctx, boolean night) {
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 if (night) {
