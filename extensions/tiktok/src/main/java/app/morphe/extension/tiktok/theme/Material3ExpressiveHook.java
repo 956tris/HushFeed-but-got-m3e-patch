@@ -245,8 +245,9 @@ public final class Material3ExpressiveHook {
             // Match the sheet's OWN original polarity so dark sheets never get painted white!
             boolean isDark = origBg != null ? isDarkColor(origBg) : isNightContext(ctx);
             M3EPalette palette = M3EPalette.resolve(ctx, isDark);
-            float veilAlpha = isDark ? VEIL_ALPHA_DARK : VEIL_ALPHA_LIGHT;
-            int sheetTint = withAlpha(palette.surfaceContainer, Math.round(veilAlpha * 255f));
+            int sheetTint = isDark
+                    ? withAlpha(palette.surfaceContainer, Math.round(VEIL_ALPHA_DARK * 255f))
+                    : withAlpha(0xFFF7F7FA, 245);
 
             LiquidGlassDrawable glass = new LiquidGlassDrawable(
                     ctx, sheetTint, isDark, SHEET_RADIUS_DP, true
@@ -571,8 +572,8 @@ public final class Material3ExpressiveHook {
             return;
         }
 
-        // 3. Search bar & text inputs -> Liquid Glass pill matching original polarity
-        if (view instanceof EditText || isSearchBarContainer(lowerClass, lowerRes)) {
+        // 3. Explicit TuxSearchBar containers only (never paint arbitrary EditTexts like "Add comment...")
+        if (isSearchBarContainer(lowerClass, lowerRes)) {
             Integer origBg = extractSolidColor(view.getBackground());
             boolean isDark = origBg != null ? isDarkColor(origBg) : palette.night;
             M3EPalette p = M3EPalette.resolve(ctx, isDark);

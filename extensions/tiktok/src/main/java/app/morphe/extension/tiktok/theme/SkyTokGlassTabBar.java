@@ -52,33 +52,58 @@ public final class SkyTokGlassTabBar {
         bar.setClipChildren(false);
         bar.setClipToPadding(false);
 
-        // Hide TikTok's native tab visuals but keep them mounted & clickable.
-        for (View tab : realTabs) {
-            tab.setAlpha(0f);
-        }
+        // Recursively hide ALL native TikTok icons/labels/plus buttons inside the bar
+        // while keeping the parent containers mounted & clickable.
+        hideAllNativeVisuals(bar);
 
         CapsuleOverlay overlay = new CapsuleOverlay(ctx, realTabs, accentColor);
         ATTACHED.put(bar, overlay);
 
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                (int) dp(ctx, 64f),
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
-        );
-        lp.leftMargin = (int) dp(ctx, 14f);
-        lp.rightMargin = (int) dp(ctx, 14f);
-        lp.bottomMargin = (int) dp(ctx, 8f);
+        // Match the actual height of TikTok's bottom bar (never taller -> zero clipping!).
+        int barH = bar.getHeight() > 0 ? bar.getHeight() : (int) dp(ctx, 52f);
+        int capH = Math.max((int) dp(ctx, 40f), Math.min((int) dp(ctx, 56f), barH - (int) dp(ctx, 4f)));
 
         if (bar instanceof FrameLayout) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    capH,
+                    Gravity.CENTER
+            );
+            lp.leftMargin = (int) dp(ctx, 12f);
+            lp.rightMargin = (int) dp(ctx, 12f);
             bar.addView(overlay, lp);
         } else if (bar.getParent() instanceof FrameLayout) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    capH,
+                    Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL
+            );
+            lp.leftMargin = (int) dp(ctx, 12f);
+            lp.rightMargin = (int) dp(ctx, 12f);
+            lp.bottomMargin = Math.max(0, (barH - capH) / 2);
             ((FrameLayout) bar.getParent()).addView(overlay, lp);
         } else {
-            // Fallback: overlay sized to bar bounds directly.
             bar.addView(overlay, new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.MATCH_PARENT
             ));
+        }
+    }
+
+    private static void hideAllNativeVisuals(@NonNull View view) {
+        if (view instanceof CapsuleOverlay) return;
+        view.setBackgroundColor(Color.TRANSPARENT);
+        if (view instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) view;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View child = vg.getChildAt(i);
+                if (child instanceof CapsuleOverlay) continue;
+                child.setAlpha(0f);
+                child.setBackgroundColor(Color.TRANSPARENT);
+                if (child instanceof ViewGroup) {
+                    hideAllNativeVisuals(child);
+                }
+            }
         }
     }
 
@@ -295,10 +320,11 @@ public final class SkyTokGlassTabBar {
             canvas.drawRoundRect(capRect, r, r, glassFill);
             canvas.drawRoundRect(capRect, r, r, glassGlint);
 
-            // 2. Spring-animated luminous glass lens behind active/dragged tab
+            // 2. Spring-animated luminous glass pill lens strictly inside capsule bounds
             float sw = slotWidth();
-            float lensW = (sw * 0.88f) * pressScale;
-            float lensH = (capRect.height() - dp(getContext(), 10f)) * pressScale;
+            float maxLensH = Math.max(dp(getContext(), 28f), capRect.height() - dp(getContext(), 10f));
+            float lensW = Math.min(sw * 0.80f, sw - dp(getContext(), 6f)) * Math.min(1.04f, pressScale);
+            float lensH = Math.min(maxLensH * Math.min(1.03f, pressScale), capRect.height() - dp(getContext(), 6f));
             lensRect.set(
                     lensCenterX - lensW / 2f,
                     capRect.centerY() - lensH / 2f,
@@ -310,6 +336,7 @@ public final class SkyTokGlassTabBar {
             canvas.drawRoundRect(lensRect, lr, lr, lensRim);
 
             // 3. Draw exact Material Symbols icons from SkyTok CLDTabGlyphs.h
+            float drawnIconSize = Math.min(iconSizePx, capRect.height() * 0.50f);
             for (int i = 0; i < count; i++) {
                 float cx = slotCenterX(i);
                 float cy = capRect.centerY();
@@ -317,24 +344,25 @@ public final class SkyTokGlassTabBar {
                 boolean active = (i == selectedIndex);
 
                 if (role == SkyTokTabIcons.ROLE_PLUS) {
-                    float pw = dp(getContext(), 42f);
-                    float ph = dp(getContext(), 32f);
+                    float pw = Math.min(dp(getContext(), 42f), sw * 0.72f);
+                    float ph = Math.min(dp(getContext(), 30f), capRect.height() - dp(getContext(), 14f));
                     RectF pr = new RectF(cx - pw / 2f, cy - ph / 2f, cx + pw / 2f, cy + ph / 2f);
-                    float prR = dp(getContext(), 11f);
+                    float prR = dp(getContext(), 10f);
                     canvas.drawRoundRect(pr, prR, prR, plusFill);
-                    Path pIcon = SkyTokTabIcons.getScaled(role, true, dp(getContext(), 22f));
+                    float plusIconSize = Math.min(dp(getContext(), 20f), ph * 0.72f);
+                    Path pIcon = SkyTokTabIcons.getScaled(role, true, plusIconSize);
                     iconPaint.setColor(0xFF101014);
                     canvas.save();
-                    canvas.translate(cx - dp(getContext(), 11f), cy - dp(getContext(), 11f));
+                    canvas.translate(cx - plusIconSize / 2f, cy - plusIconSize / 2f);
                     canvas.drawPath(pIcon, iconPaint);
                     canvas.restore();
                     continue;
                 }
 
-                Path icon = SkyTokTabIcons.getScaled(role, active, iconSizePx);
-                iconPaint.setColor(active ? accentColor : Color.argb(190, 255, 255, 255));
+                Path icon = SkyTokTabIcons.getScaled(role, active, drawnIconSize);
+                iconPaint.setColor(active ? accentColor : Color.argb(200, 255, 255, 255));
                 canvas.save();
-                canvas.translate(cx - iconSizePx / 2f, cy - iconSizePx / 2f);
+                canvas.translate(cx - drawnIconSize / 2f, cy - drawnIconSize / 2f);
                 canvas.drawPath(icon, iconPaint);
                 canvas.restore();
             }

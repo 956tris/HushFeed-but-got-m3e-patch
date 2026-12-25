@@ -99,16 +99,25 @@ public final class SkyTokTopTabsCapsule {
         }
         if (union == null || rects.size() < 2) return;
 
-        float padX = dp(ctx, 9f);
+        float padX = dp(ctx, 10f);
         float edge = dp(ctx, 3f);
-        float capH = union.height() + dp(ctx, 12f);
-        float capTop = union.centerY() - capH / 2f;
+        float hostH = host.getHeight();
+        float hostW = host.getWidth();
+        if (hostH <= 0f || hostW <= 0f) return;
+
+        // Clamp capsule strictly inside host bounds so it never clips or turns into a giant circle.
+        float capTop = Math.max(dp(ctx, 2f), union.top - dp(ctx, 4f));
+        float capBottom = Math.min(hostH - dp(ctx, 2f), union.bottom + dp(ctx, 4f));
+        if (capBottom - capTop < dp(ctx, 28f)) {
+            capTop = dp(ctx, 2f);
+            capBottom = hostH - dp(ctx, 2f);
+        }
 
         RectF capRect = new RectF(
-                Math.max(dp(ctx, 1f), union.left - padX - edge),
+                Math.max(dp(ctx, 2f), union.left - padX - edge),
                 capTop,
-                Math.min(host.getWidth() - dp(ctx, 1f), union.right + padX + edge),
-                capTop + capH
+                Math.min(hostW - dp(ctx, 2f), union.right + padX + edge),
+                capBottom
         );
         RectF sel = rects.get(selectedIdx);
         RectF pillRect = new RectF(
@@ -118,6 +127,8 @@ public final class SkyTokTopTabsCapsule {
                 capRect.bottom - edge
         );
 
+        hideUnderlineIndicators(host, dp(ctx, 5f));
+
         CapsuleDrawable drawable = ATTACHED.get(host);
         if (drawable == null) {
             drawable = new CapsuleDrawable(ctx, capRect, pillRect);
@@ -125,6 +136,18 @@ public final class SkyTokTopTabsCapsule {
             host.setBackground(drawable);
         } else {
             drawable.update(capRect, pillRect, selectedIdx);
+        }
+    }
+
+    private static void hideUnderlineIndicators(@NonNull ViewGroup host, float maxHeightPx) {
+        for (int i = 0; i < host.getChildCount(); i++) {
+            View c = host.getChildAt(i);
+            if (!(c instanceof TextView) && c.getHeight() > 0 && c.getHeight() <= maxHeightPx
+                    && c.getWidth() >= maxHeightPx * 2f) {
+                c.setAlpha(0f);
+            } else if (c instanceof ViewGroup) {
+                hideUnderlineIndicators((ViewGroup) c, maxHeightPx);
+            }
         }
     }
 
