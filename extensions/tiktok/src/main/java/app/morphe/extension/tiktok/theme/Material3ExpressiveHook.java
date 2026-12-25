@@ -445,6 +445,11 @@ public final class Material3ExpressiveHook {
         if (isPaused()) return;
         M3EPalette palette = M3EPalette.resolve(ctx);
         traverse(ctx, root, palette, 0);
+        // 1:1 SkyTok feed top tabs glass capsule with spring sliding pill
+        try {
+            SkyTokTopTabsCapsule.tryApply(ctx, root);
+        } catch (Throwable ignored) {
+        }
     }
 
     private static boolean isPaused() {
@@ -555,6 +560,14 @@ public final class Material3ExpressiveHook {
     }
 
     private static void styleFloatingBottomBar(@NonNull Context ctx, @NonNull View bar) {
+        M3EPalette darkPalette = M3EPalette.resolve(ctx, true);
+        if (bar instanceof ViewGroup) {
+            try {
+                SkyTokGlassTabBar.attach(ctx, (ViewGroup) bar, darkPalette.primary);
+                return;
+            } catch (Throwable ignored) {
+            }
+        }
         ViewGroup.LayoutParams lp = bar.getLayoutParams();
         if (lp instanceof ViewGroup.MarginLayoutParams) {
             ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
@@ -567,8 +580,6 @@ public final class Material3ExpressiveHook {
                 bar.setLayoutParams(mlp);
             }
         }
-        // SkyTok dark floating glass capsule over the feed: never milky white.
-        M3EPalette darkPalette = M3EPalette.resolve(ctx, true);
         int tint = withAlpha(0xFF121216, 175);
         LiquidGlassDrawable pill = new LiquidGlassDrawable(
                 ctx, tint, true, PILL_RADIUS_DP, false
@@ -582,20 +593,26 @@ public final class Material3ExpressiveHook {
         if (view instanceof ProgressBar) {
             ProgressBar pb = (ProgressBar) view;
             boolean isHorizontal = pb.getWidth() > pb.getHeight() * 2 && pb.getHeight() > 0;
-            M3EWavyProgressDrawable drawable = new M3EWavyProgressDrawable(
-                    ctx, palette.primary, isHorizontal
-            );
-            if (pb.isIndeterminate()) {
-                pb.setIndeterminateDrawable(drawable);
+            if (isHorizontal) {
+                M3EWavyProgressDrawable drawable = new M3EWavyProgressDrawable(
+                        ctx, palette.primary, true
+                );
+                if (pb.isIndeterminate()) pb.setIndeterminateDrawable(drawable);
+                else pb.setProgressDrawable(drawable);
+                drawable.start();
             } else {
-                pb.setProgressDrawable(drawable);
+                // 1:1 SkyTok CLDMorphLoader: 7-shape polar curve spring morph!
+                SkyTokMorphLoaderDrawable morph = new SkyTokMorphLoaderDrawable(palette.primary);
+                if (pb.isIndeterminate()) pb.setIndeterminateDrawable(morph);
+                else pb.setProgressDrawable(morph);
+                morph.start();
             }
-            drawable.start();
             return;
         }
 
-        M3EWavyProgressDrawable spinner = new M3EWavyProgressDrawable(ctx, palette.primary, false);
-        view.setBackground(spinner);
+        // Custom TikTok loaders (TuxDualBallView, DmtLoadingView, search spinners)
+        SkyTokMorphLoaderDrawable morph = new SkyTokMorphLoaderDrawable(palette.primary);
+        view.setBackground(morph);
         if (view instanceof ViewGroup) {
             ViewGroup vg = (ViewGroup) view;
             for (int i = 0; i < vg.getChildCount(); i++) {
@@ -606,7 +623,7 @@ public final class Material3ExpressiveHook {
                 }
             }
         }
-        spinner.start();
+        morph.start();
     }
 
     private static boolean styleMaterialControls(@NonNull View view, @NonNull M3EPalette palette) {
@@ -645,21 +662,11 @@ public final class Material3ExpressiveHook {
         view.setOnTouchListener((v, event) -> {
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    v.animate()
-                            .scaleX(0.94f)
-                            .scaleY(0.94f)
-                            .setDuration(90L)
-                            .setInterpolator(PRESS_DOWN_INTERPOLATOR)
-                            .start();
+                    SkyTokSpring.pressDown(v);
                     break;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
-                    v.animate()
-                            .scaleX(1.0f)
-                            .scaleY(1.0f)
-                            .setDuration(280L)
-                            .setInterpolator(RELEASE_SPRING_INTERPOLATOR)
-                            .start();
+                    SkyTokSpring.releaseSpring(v);
                     break;
                 default:
                     break;
